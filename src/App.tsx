@@ -458,7 +458,7 @@ export default function App() {
   };
 
   // Core Roast Now pipeline:
-  // 1) POST /api/vector/fetch -> exact $FEATURE_PROMPT + deducting_amount
+  // 1) POST https://4stash.roasttid.com/fetch -> exact $FEATURE_PROMPT + deducting_amount
   // 2) POST https://flow-webhooks.k8s.eu.codecreationlabs.cloud/webhook/iwk7xvxb -> must return status: "success-201"
   // 3) POST /api/roast/generate (plain fetch, NO timeouts) -> Google Lyria 3.5 -> real audio + lyrics (in-memory only)
   const handleRoastNow = async () => {

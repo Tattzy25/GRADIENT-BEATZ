@@ -74,7 +74,7 @@ export async function listRoastFeatures(): Promise<RoastFeature[]> {
 
   while (pageCount < 20) {
     pageCount += 1;
-    const response = await fetch('/api/vector/range', {
+    const response = await fetch('https://4stash.roasttid.com/range', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -127,7 +127,7 @@ export async function listRoastFeatures(): Promise<RoastFeature[]> {
  * 2. Website search -> search features from 4stash.roasttid.com/query-data
  */
 export async function searchRoastFeatures(query: string): Promise<RoastFeature[]> {
-  const response = await fetch('/api/vector/query-data', {
+  const response = await fetch('https://4stash.roasttid.com/query-data', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -175,7 +175,7 @@ export async function fetchRoastPrompt(featureId: string): Promise<{
   deductingAmount: number;
   feature: RoastFeature;
 }> {
-  const response = await fetch('/api/vector/fetch', {
+  const response = await fetch('https://4stash.roasttid.com/fetch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
