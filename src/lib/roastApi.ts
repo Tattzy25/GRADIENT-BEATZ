@@ -285,10 +285,12 @@ export async function deductBeatz(
     rawText ||
     `HTTP ${response.status}`;
 
+  const normalizedStatus = statusText.trim().toLowerCase();
+
   if (
     response.ok &&
     typeof parsed?.status === 'string' &&
-    parsed.status.trim() === 'success 201'
+    /^success[\s-]+201$/i.test(parsed.status.trim())
   ) {
     return {
       outcome: 'success',
@@ -297,9 +299,7 @@ export async function deductBeatz(
     };
   }
 
-  const upper = statusText.toUpperCase();
-
-  if (upper.includes('CUSTOMER NOT FOUND')) {
+  if (normalizedStatus.includes('customer not found')) {
     return {
       outcome: 'customer_not_found',
       message: statusText,
@@ -310,17 +310,10 @@ export async function deductBeatz(
 
   const isInsufficientBeatz =
     response.status === 402 ||
-    upper.includes('0 BEATZ') ||
-    upper.includes('NO BEATZ') ||
-    upper.includes('OUT OF BEATZ') ||
-    upper.includes('RE-UP') ||
-    upper.includes('INSUFFICIENT') ||
-    upper.includes('NOT ENOUGH') ||
-    upper.includes('ZERO') ||
-    upper.includes('NEGATIVE') ||
-    upper.includes('FUNDS') ||
-    upper.includes('BALANCE') ||
-    upper.includes('CREDIT');
+    normalizedStatus === 'error, insufficient funds' ||
+    normalizedStatus.includes('insufficient funds') ||
+    normalizedStatus.includes('0 beatz') ||
+    normalizedStatus.includes('re-up');
 
   if (isInsufficientBeatz) {
     return {
@@ -383,13 +376,13 @@ export async function generateRoastTrack(
   if (!audioObj || typeof audioObj.data !== 'string' || !audioObj.data) {
     throw new Error('Server returned no audio data from Lyria 3.5.');
   }
+  if (typeof audioObj.mime_type !== 'string' || !audioObj.mime_type.trim()) {
+    throw new Error('Server returned audio without a valid mime_type.');
+  }
 
   return {
     audioBase64: audioObj.data,
-    mimeType:
-      typeof audioObj.mime_type === 'string' && audioObj.mime_type
-        ? audioObj.mime_type
-        : 'audio/mpeg',
+    mimeType: audioObj.mime_type.trim(),
     lyrics: typeof parsed?.lyrics === 'string' ? parsed.lyrics : '',
     status: typeof parsed?.status === 'string' ? parsed.status : 'completed',
   };
@@ -406,7 +399,7 @@ export function decodeBase64ToBlob(base64: string, mimeType: string): Blob {
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: mimeType || 'audio/mpeg' });
+  return new Blob([bytes], { type: mimeType });
 }
 
 export function buildUniqueTrackFilename(

@@ -14,6 +14,8 @@ import {
   ChevronDown,
   ChevronUp,
   AlignLeft,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import type { GeneratedTrack } from '../types/roast';
 import { BUY_BEATZ_URL } from '../lib/roastApi';
@@ -124,6 +126,7 @@ export const CassetteTrackPlayer: React.FC<CassetteTrackPlayerProps> = ({
 }) => {
   const [copiedLyrics, setCopiedLyrics] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showLyrics, setShowLyrics] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 700 : true,
   );
@@ -152,40 +155,49 @@ export const CassetteTrackPlayer: React.FC<CassetteTrackPlayerProps> = ({
 
   const handleBattleShare = async () => {
     if (isSharing) return;
+    setActionError(null);
+
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      setActionError(
+        'Direct audio sharing is not supported in this browser. Use Download to save and send the track.',
+      );
+      return;
+    }
+
+    const { title, text } = buildBattleShareMessage(track);
+    const audioFile = new File([track.audioBlob], track.filename, {
+      type: track.mimeType,
+    });
+
+    const fileShareData: ShareData = {
+      title,
+      text,
+      files: [audioFile],
+    };
+
+    if (
+      typeof navigator.canShare !== 'function' ||
+      !navigator.canShare(fileShareData)
+    ) {
+      setActionError(
+        'This browser does not support sharing audio files directly. Use Download to save and send the track.',
+      );
+      return;
+    }
+
     setIsSharing(true);
-
-    const { title, text, url } = buildBattleShareMessage(track);
-
     try {
-      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-        const audioFile = new File([track.audioBlob], track.filename, {
-          type: track.mimeType || 'audio/mpeg',
-        });
-
-        const fileShareData: ShareData = {
-          title,
-          text,
-          files: [audioFile],
-        };
-
-        if (
-          typeof navigator.canShare === 'function' &&
-          navigator.canShare(fileShareData)
-        ) {
-          await navigator.share(fileShareData);
-        } else {
-          await navigator.share({ title, text, url });
-        }
-      } else {
-        const mailto = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`;
-        const link = document.createElement('a');
-        link.href = mailto;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+      await navigator.share(fileShareData);
+    } catch (err) {
+      const isUserCancel =
+        err instanceof DOMException && err.name === 'AbortError';
+      if (!isUserCancel) {
+        const reason =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to share the audio file.';
+        setActionError(`Share failed: ${reason}`);
       }
-    } catch {
-      // User dismissed native share sheet
     } finally {
       setIsSharing(false);
     }
@@ -193,12 +205,19 @@ export const CassetteTrackPlayer: React.FC<CassetteTrackPlayerProps> = ({
 
   const handleCopyLyrics = async () => {
     if (!parsedLyrics.plainText) return;
+    setActionError(null);
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      setActionError('Clipboard access is unavailable in this browser context.');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(parsedLyrics.plainText);
       setCopiedLyrics(true);
       window.setTimeout(() => setCopiedLyrics(false), 2000);
-    } catch {
-      // Clipboard blocked in iframe context
+    } catch (err) {
+      const reason =
+        err instanceof Error && err.message ? err.message : 'clipboard write blocked';
+      setActionError(`Could not copy lyrics: ${reason}`);
     }
   };
 
@@ -440,6 +459,26 @@ export const CassetteTrackPlayer: React.FC<CassetteTrackPlayerProps> = ({
               <span className="whitespace-nowrap">Download</span>
             </button>
           </div>
+
+          {actionError && (
+            <div
+              role="alert"
+              className="mt-3 flex items-start gap-2 rounded-2xl border border-[#fecdd3] bg-[#fff1f2] px-3.5 py-2.5 text-left"
+            >
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#e11d48]" />
+              <p className="min-w-0 flex-1 break-words text-[11.5px] leading-relaxed text-[#9f1239]">
+                {actionError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                aria-label="Dismiss share error"
+                className="text-[#9f1239]/70 hover:text-[#9f1239]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Clean Collapsible Lyrics — stretches to fill remaining desktop height when open */}

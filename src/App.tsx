@@ -62,6 +62,8 @@ export default function App() {
 
   // Generation pipeline state (session-only; no database)
   const [stage, setStage] = useState<GenerationStage>('idle');
+  const [generatingFeature, setGeneratingFeature] = useState<RoastFeature | null>(null);
+  const [generatingPhotos, setGeneratingPhotos] = useState<UploadedPhoto[]>([]);
   const [dynamicError, setDynamicError] = useState<string | null>(null);
   const [latestTrack, setLatestTrack] = useState<GeneratedTrack | null>(null);
   const [showPlayerInDeck, setShowPlayerInDeck] = useState(false);
@@ -126,8 +128,16 @@ export default function App() {
           .then(() => {
             if (!cancelled) setIsPlaying(true);
           })
-          .catch(() => {
-            if (!cancelled) setIsPlaying(false);
+          .catch((err) => {
+            if (cancelled) return;
+            setIsPlaying(false);
+            const isAutoplayBlocked =
+              err instanceof DOMException && err.name === 'NotAllowedError';
+            if (!isAutoplayBlocked) {
+              const reason =
+                err instanceof Error && err.message ? err.message : 'Unable to start audio playback.';
+              setDynamicError(`Playback error: ${reason}`);
+            }
           });
       }
     };
@@ -150,8 +160,11 @@ export default function App() {
     if (!audio.paused) {
       audio.pause();
     } else {
-      void audio.play().catch(() => {
+      void audio.play().catch((err) => {
         setIsPlaying(false);
+        const reason =
+          err instanceof Error && err.message ? err.message : 'Unable to play audio track.';
+        setDynamicError(`Playback error: ${reason}`);
       });
     }
   }, []);
@@ -217,11 +230,15 @@ export default function App() {
     const startInlineCamera = async () => {
       stopCameraStream();
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setDynamicError(
+          'Camera is unavailable in this browser or context (HTTPS and camera permissions are required).',
+        );
         setIsCameraOpen(false);
         return;
       }
 
       try {
+        setDynamicError(null);
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: cameraFacing,
@@ -242,8 +259,22 @@ export default function App() {
           await videoRef.current.play();
           setIsCameraReady(true);
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
+          const errName = err instanceof DOMException ? err.name : '';
+          if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+            setDynamicError(
+              'Camera access was denied. Allow camera permission in your browser settings and try again.',
+            );
+          } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+            setDynamicError('No camera was found on this device.');
+          } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+            setDynamicError('Camera is already in use by another app or browser tab.');
+          } else {
+            const detail =
+              err instanceof Error && err.message ? err.message : 'Unable to start camera.';
+            setDynamicError(`Camera failed to start: ${detail}`);
+          }
           setIsCameraOpen(false);
         }
       }
@@ -354,21 +385,36 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [searchQuery, activeSearchTerm, runVectorSearch]);
 
-  // Multi-photo upload handler (up to 10 photos; zero user-facing upload errors)
+  // Multi-photo upload handler (up to 10 photos; surfaces every skipped/invalid/over-limit file explicitly)
   const addFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
 
     const availableSlots = MAX_PHOTOS - photos.length;
-    if (availableSlots <= 0) return;
+    if (availableSlots <= 0) {
+      const skippedNames = files.map((f) => f.name || 'Unnamed file').join(', ');
+      setDynamicError(
+        `Maximum of ${MAX_PHOTOS} photos reached. Skipped ${files.length} file${
+          files.length === 1 ? '' : 's'
+        }: ${skippedNames}.`,
+      );
+      return;
+    }
 
-    const slice = files.slice(0, availableSlots);
     const nextPhotos: UploadedPhoto[] = [];
+    const failedReasons: string[] = [];
+    const overLimitNames: string[] = [];
 
-    for (const file of slice) {
-      const processed = await fileToUploadedPhoto(file, 'upload');
-      if (processed) {
-        nextPhotos.push(processed);
+    for (const file of files) {
+      if (nextPhotos.length >= availableSlots) {
+        overLimitNames.push(file.name || 'Unnamed file');
+        continue;
+      }
+      const result = await fileToUploadedPhoto(file, 'upload');
+      if (result.ok) {
+        nextPhotos.push(result.photo);
+      } else {
+        failedReasons.push(result.error);
       }
     }
 
@@ -376,6 +422,20 @@ export default function App() {
       setPhotos((prev) => [...prev, ...nextPhotos].slice(0, MAX_PHOTOS));
       setShowPlayerInDeck(false);
     }
+
+    const issues: string[] = [];
+    if (failedReasons.length > 0) {
+      issues.push(failedReasons.join(' '));
+    }
+    if (overLimitNames.length > 0) {
+      issues.push(
+        `Photo limit is ${MAX_PHOTOS}. Skipped ${overLimitNames.length} extra file${
+          overLimitNames.length === 1 ? '' : 's'
+        }: ${overLimitNames.join(', ')}.`,
+      );
+    }
+
+    setDynamicError(issues.length > 0 ? issues.join(' ') : null);
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -395,17 +455,32 @@ export default function App() {
 
   const handleSnapInlinePhoto = async () => {
     const video = videoRef.current;
-    if (!video || !isCameraReady || photos.length >= MAX_PHOTOS) return;
+    if (photos.length >= MAX_PHOTOS) {
+      setDynamicError(
+        `Maximum of ${MAX_PHOTOS} photos reached. Remove a photo before taking another.`,
+      );
+      return;
+    }
+    if (!video || !isCameraReady) {
+      setDynamicError('Camera is not ready yet. Wait a moment and try again.');
+      return;
+    }
 
     const width = video.videoWidth;
     const height = video.videoHeight;
-    if (!width || !height) return;
+    if (!width || !height) {
+      setDynamicError('Camera video stream has no active frame yet.');
+      return;
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      setDynamicError('Browser canvas context is unavailable for photo capture.');
+      return;
+    }
 
     if (cameraFacing === 'user') {
       ctx.translate(width, 0);
@@ -416,16 +491,19 @@ export default function App() {
     setIsShutterFlashing(true);
     window.setTimeout(() => setIsShutterFlashing(false), 140);
 
-    const captured = await canvasToUploadedPhoto(canvas);
-    if (captured) {
+    const result = await canvasToUploadedPhoto(canvas);
+    if (result.ok) {
+      setDynamicError(null);
       setPhotos((prev) => {
-        const updated = [...prev, captured].slice(0, MAX_PHOTOS);
+        const updated = [...prev, result.photo].slice(0, MAX_PHOTOS);
         if (updated.length >= MAX_PHOTOS) {
           setIsCameraOpen(false);
         }
         return updated;
       });
       setShowPlayerInDeck(false);
+    } else {
+      setDynamicError(result.error);
     }
   };
 
@@ -464,9 +542,14 @@ export default function App() {
   const handleRoastNow = async () => {
     if (!selectedFeature || photos.length === 0 || stage !== 'idle') return;
 
+    const submittedFeature = selectedFeature;
+    const submittedPhotos = [...photos];
+
     setIsCameraOpen(false);
     setDynamicError(null);
     setShowPlayerInDeck(false);
+    setGeneratingFeature(submittedFeature);
+    setGeneratingPhotos(submittedPhotos);
 
     const freshSync = readSyncCustomerIdentity();
     const effectiveCustomerId = customer.customerId || freshSync.customerId;
@@ -477,20 +560,19 @@ export default function App() {
     try {
       setStage('fetching_prompt');
       const { prompt, deductingAmount, feature: freshFeature } = await fetchRoastPrompt(
-        selectedFeature.id,
+        submittedFeature.id,
       );
+      setGeneratingFeature(freshFeature);
 
       setStage('deducting_beatz');
       const deductResult = await deductBeatz(effectiveCustomerId, deductingAmount);
 
       if (deductResult.outcome === 'customer_not_found') {
-        setStage('idle');
         setIsAccountModalOpen(true);
         return;
       }
 
       if (deductResult.outcome === 'insufficient_beatz') {
-        setStage('idle');
         setReupModalState({
           isOpen: true,
           requiredBeatz: deductingAmount,
@@ -501,13 +583,12 @@ export default function App() {
       }
 
       if (deductResult.outcome === 'error') {
-        setStage('idle');
         setDynamicError(deductResult.message);
         return;
       }
 
       setStage('recording_track');
-      const generated = await generateRoastTrack(prompt, photos);
+      const generated = await generateRoastTrack(prompt, submittedPhotos);
 
       const createdAt = new Date().toISOString();
       const audioBlob = decodeBase64ToBlob(generated.audioBase64, generated.mimeType);
@@ -528,19 +609,21 @@ export default function App() {
           audioUrl,
           lyrics: generated.lyrics,
           filename,
-          photoPreviews: photos.map((p) => p.previewUrl),
+          photoPreviews: submittedPhotos.map((p) => p.previewUrl),
         };
       });
 
       setShowPlayerInDeck(true);
-      setStage('idle');
 
       window.setTimeout(() => {
         deckRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 80);
     } catch (err) {
-      setStage('idle');
       setDynamicError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStage('idle');
+      setGeneratingFeature(null);
+      setGeneratingPhotos([]);
     }
   };
 
@@ -825,9 +908,13 @@ export default function App() {
             );
           })()}
 
-          {isGenerating && selectedFeature ? (
+          {isGenerating && generatingFeature ? (
             <div className="pointer-events-auto flex max-h-[72dvh] min-h-0 flex-1 flex-col overflow-y-auto rounded-[26px] roast-scroll min-[700px]:max-h-none">
-              <GenerationStageView stage={stage} feature={selectedFeature} photos={photos} />
+              <GenerationStageView
+                stage={stage}
+                feature={generatingFeature}
+                photos={generatingPhotos}
+              />
             </div>
           ) : showPlayerInDeck && latestTrack ? (
             <div className="pointer-events-auto flex max-h-[74dvh] min-h-0 flex-1 flex-col overflow-y-auto rounded-[26px] roast-scroll min-[700px]:max-h-none">
@@ -910,6 +997,14 @@ export default function App() {
           onPause={() => setIsPlaying(false)}
           onEnded={() => {
             if (!isLoopingRef.current) setIsPlaying(false);
+          }}
+          onError={(e) => {
+            setIsPlaying(false);
+            const mediaErr = e.currentTarget.error;
+            const detail =
+              mediaErr?.message ||
+              (mediaErr ? `MediaError code ${mediaErr.code}` : 'Audio failed to load or decode.');
+            setDynamicError(`Playback error: ${detail}`);
           }}
         />
       )}
