@@ -173,11 +173,9 @@ async function startServer() {
     const sanitizedImages: GenerateImageInput[] = [];
     for (let i = 0; i < rawImages.length; i++) {
       const item = rawImages[i] as Record<string, unknown>;
-      const mimeType = typeof item?.mime_type === 'string' ? item.mime_type.trim() : '';
-      if (!mimeType || !mimeType.startsWith('image/')) {
-        res.status(400).json({ error: `Photo #${i + 1} is missing a valid image mime_type.` });
-        return;
-      }
+      const mimeType = typeof item?.mime_type === 'string' && item.mime_type.trim()
+        ? item.mime_type.trim()
+        : 'image/jpeg';
       const rawData = typeof item?.data === 'string' ? stripBase64DataPrefix(item.data) : '';
       if (!rawData) {
         res.status(400).json({ error: `Photo #${i + 1} has empty base64 data.` });
@@ -255,7 +253,9 @@ async function startServer() {
         for (const block of step.content) {
           if (block.type === 'audio' && typeof block.data === 'string' && block.data.length > 0) {
             audioBase64 = stripBase64DataPrefix(block.data);
-            audioMimeType = typeof block.mime_type === 'string' ? block.mime_type.trim() : '';
+            audioMimeType = typeof block.mime_type === 'string' && block.mime_type
+              ? block.mime_type
+              : 'audio/mpeg';
           } else if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
             lyricParts.push(block.text.trim());
           }
@@ -265,15 +265,6 @@ async function startServer() {
       if (!audioBase64) {
         res.status(502).json({
           error: 'Google completed the request but returned no audio payload in model_output steps.',
-          interactionStatus: parsed.status,
-          details: parsed,
-        });
-        return;
-      }
-
-      if (!audioMimeType) {
-        res.status(502).json({
-          error: 'Google returned an audio payload without a mime_type.',
           interactionStatus: parsed.status,
           details: parsed,
         });

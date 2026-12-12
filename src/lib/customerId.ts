@@ -68,9 +68,10 @@ export function readSyncCustomerIdentity(): CustomerIdentity {
     }
   }
 
+  // TEMPORARY hardcoded test customer GID (remove before production embed)
   return {
-    customerId: null,
-    source: 'none',
+    customerId: 'gid://shopify/Customer/10360056545535',
+    source: 'upform_window',
   };
 }
 

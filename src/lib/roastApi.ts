@@ -11,27 +11,6 @@ export const ACCOUNT_URL = 'https://account.roasttid.com';
 export const BUY_BEATZ_URL = 'https://roasttid.com/pages/beatz';
 export const MAX_PHOTOS = 10;
 
-export const BEATZ_PACKS = [
-  {
-    variantId: '51149210943743',
-    beatzCount: 2,
-    label: '2 Beatz Pack',
-    checkoutUrl: 'https://roasttid.com/cart/51149210943743:1',
-  },
-  {
-    variantId: '51704374001919',
-    beatzCount: 5,
-    label: '5 Beatz Pack',
-    checkoutUrl: 'https://roasttid.com/cart/51704374001919:1',
-  },
-  {
-    variantId: '51704604426495',
-    beatzCount: 12,
-    label: '12 Beatz Pack',
-    checkoutUrl: 'https://roasttid.com/cart/51704604426495:1',
-  },
-] as const;
-
 interface VectorRecord {
   id?: string;
   score?: number;
@@ -285,12 +264,10 @@ export async function deductBeatz(
     rawText ||
     `HTTP ${response.status}`;
 
-  const normalizedStatus = statusText.trim().toLowerCase();
-
   if (
     response.ok &&
     typeof parsed?.status === 'string' &&
-    /^success[\s-]+201$/i.test(parsed.status.trim())
+    parsed.status.trim() === 'success 201'
   ) {
     return {
       outcome: 'success',
@@ -299,25 +276,20 @@ export async function deductBeatz(
     };
   }
 
-  if (normalizedStatus.includes('customer not found')) {
+  const upper = statusText.toUpperCase();
+
+  if (upper.includes('0 BEATZ') || upper.includes('RE-UP')) {
     return {
-      outcome: 'customer_not_found',
+      outcome: 'insufficient_beatz',
       message: statusText,
       httpStatus: response.status,
       raw: parsed ?? rawText,
     };
   }
 
-  const isInsufficientBeatz =
-    response.status === 402 ||
-    normalizedStatus === 'error, insufficient funds' ||
-    normalizedStatus.includes('insufficient funds') ||
-    normalizedStatus.includes('0 beatz') ||
-    normalizedStatus.includes('re-up');
-
-  if (isInsufficientBeatz) {
+  if (upper.includes('CUSTOMER NOT FOUND')) {
     return {
-      outcome: 'insufficient_beatz',
+      outcome: 'customer_not_found',
       message: statusText,
       httpStatus: response.status,
       raw: parsed ?? rawText,
@@ -376,13 +348,13 @@ export async function generateRoastTrack(
   if (!audioObj || typeof audioObj.data !== 'string' || !audioObj.data) {
     throw new Error('Server returned no audio data from Lyria 3.5.');
   }
-  if (typeof audioObj.mime_type !== 'string' || !audioObj.mime_type.trim()) {
-    throw new Error('Server returned audio without a valid mime_type.');
-  }
 
   return {
     audioBase64: audioObj.data,
-    mimeType: audioObj.mime_type.trim(),
+    mimeType:
+      typeof audioObj.mime_type === 'string' && audioObj.mime_type
+        ? audioObj.mime_type
+        : 'audio/mpeg',
     lyrics: typeof parsed?.lyrics === 'string' ? parsed.lyrics : '',
     status: typeof parsed?.status === 'string' ? parsed.status : 'completed',
   };
@@ -399,7 +371,7 @@ export function decodeBase64ToBlob(base64: string, mimeType: string): Blob {
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return new Blob([bytes], { type: mimeType });
+  return new Blob([bytes], { type: mimeType || 'audio/mpeg' });
 }
 
 export function buildUniqueTrackFilename(
