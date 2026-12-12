@@ -77,14 +77,14 @@ export default function App() {
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [reupModalState, setReupModalState] = useState<{
     isOpen: boolean;
-    message: string;
     requiredBeatz: number;
     featureName: string;
+    category: string;
   }>({
     isOpen: false,
-    message: '',
     requiredBeatz: 1,
     featureName: '',
+    category: '',
   });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -493,9 +493,9 @@ export default function App() {
         setStage('idle');
         setReupModalState({
           isOpen: true,
-          message: deductResult.message,
           requiredBeatz: deductingAmount,
           featureName: freshFeature.name,
+          category: freshFeature.category,
         });
         return;
       }
@@ -920,12 +920,12 @@ export default function App() {
         onClose={() => setIsAccountModalOpen(false)}
       />
 
-      {/* 0 Beatz / RE-UP Modal (dynamic server message verbatim) */}
+      {/* 0 / Negative Beatz Pack Checkout Modal */}
       <ReupModal
         isOpen={reupModalState.isOpen}
-        serverMessage={reupModalState.message}
         requiredBeatz={reupModalState.requiredBeatz}
         featureName={reupModalState.featureName}
+        category={reupModalState.category}
         onClose={() => setReupModalState((prev) => ({ ...prev, isOpen: false }))}
         onRetry={() => {
           setReupModalState((prev) => ({ ...prev, isOpen: false }));

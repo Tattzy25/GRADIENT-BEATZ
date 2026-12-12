@@ -11,6 +11,27 @@ export const ACCOUNT_URL = 'https://account.roasttid.com';
 export const BUY_BEATZ_URL = 'https://roasttid.com/pages/beatz';
 export const MAX_PHOTOS = 10;
 
+export const BEATZ_PACKS = [
+  {
+    variantId: '51149210943743',
+    beatzCount: 2,
+    label: '2 Beatz Pack',
+    checkoutUrl: 'https://roasttid.com/cart/51149210943743:1',
+  },
+  {
+    variantId: '51704374001919',
+    beatzCount: 5,
+    label: '5 Beatz Pack',
+    checkoutUrl: 'https://roasttid.com/cart/51704374001919:1',
+  },
+  {
+    variantId: '51704604426495',
+    beatzCount: 12,
+    label: '12 Beatz Pack',
+    checkoutUrl: 'https://roasttid.com/cart/51704604426495:1',
+  },
+] as const;
+
 interface VectorRecord {
   id?: string;
   score?: number;
@@ -278,18 +299,32 @@ export async function deductBeatz(
 
   const upper = statusText.toUpperCase();
 
-  if (upper.includes('0 BEATZ') || upper.includes('RE-UP')) {
+  if (upper.includes('CUSTOMER NOT FOUND')) {
     return {
-      outcome: 'insufficient_beatz',
+      outcome: 'customer_not_found',
       message: statusText,
       httpStatus: response.status,
       raw: parsed ?? rawText,
     };
   }
 
-  if (upper.includes('CUSTOMER NOT FOUND')) {
+  const isInsufficientBeatz =
+    response.status === 402 ||
+    upper.includes('0 BEATZ') ||
+    upper.includes('NO BEATZ') ||
+    upper.includes('OUT OF BEATZ') ||
+    upper.includes('RE-UP') ||
+    upper.includes('INSUFFICIENT') ||
+    upper.includes('NOT ENOUGH') ||
+    upper.includes('ZERO') ||
+    upper.includes('NEGATIVE') ||
+    upper.includes('FUNDS') ||
+    upper.includes('BALANCE') ||
+    upper.includes('CREDIT');
+
+  if (isInsufficientBeatz) {
     return {
-      outcome: 'customer_not_found',
+      outcome: 'insufficient_beatz',
       message: statusText,
       httpStatus: response.status,
       raw: parsed ?? rawText,
