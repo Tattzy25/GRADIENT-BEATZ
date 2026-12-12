@@ -1,0 +1,6 @@
+{
+  "name": "Roasttid Beatz",
+  "description": "Custom AI roast song studio — pick a roast, drop up to 10 photos, and generate a full-length custom track.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
